@@ -36,10 +36,11 @@ export default function Login() {
     setLoading(true);
 
     try {
-      const res = await api.post("/auth/login", {
-        email,
-        password,
-      });
+      const res = await api.post(
+        "/auth/login",
+        { email, password },
+        { timeout: 90000 },
+      );
 
       const data = res.data;
 
@@ -48,9 +49,11 @@ export default function Login() {
 
       navigate("/dashboard");
     } catch (err: any) {
-      setError(
-        err.response?.data?.message || err.message || t("auth.loginFailed"),
-      );
+      if (!err.response || err.response.status >= 500) {
+        setError(t("auth.serverUnavailable"));
+      } else {
+        setError(err.response.data?.message || t("auth.loginFailed"));
+      }
     } finally {
       setLoading(false);
     }

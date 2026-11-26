@@ -11,18 +11,19 @@ services:
     rootDir: backend/estate-manager-api
     buildCommand: npm ci --include=dev && npx prisma generate && npm run build
     # Free-tier builds can't reach the database, so migrations run at start.
-    # `db push` is slow enough on free CPU that boots time out, so it only runs
-    # when PRISMA_DB_PUSH_ON_START=true (set it for one deploy after a schema
-    # change that has no migration, then unset it).
-    startCommand: ./node_modules/.bin/prisma migrate deploy && if [ "$PRISMA_DB_PUSH_ON_START" = "true" ]; then ./node_modules/.bin/prisma db push --skip-generate; fi && node dist/main
+    # Migration steps are time-boxed and non-fatal: if the database is down the
+    # API still starts and fails fast, instead of Render's 7-minute wake error.
+    # `db push` only runs when PRISMA_DB_PUSH_ON_START=true (set it for one
+    # deploy after a schema change that has no migration, then unset it).
+    startCommand: timeout 120 ./node_modules/.bin/prisma migrate deploy || echo "prisma migrate deploy failed; starting API anyway"; if [ "$PRISMA_DB_PUSH_ON_START" = "true" ]; then timeout 300 ./node_modules/.bin/prisma db push --skip-generate || echo "prisma db push failed"; fi; node dist/main
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
         value: "20"
+      # External Postgres (Neon free plan: never expires). Paste the direct,
+      # non-pooled connection string in the Render dashboard.
       - key: DATABASE_URL
-        fromDatabase:
-          name: estate-manager-db
-          property: connectionString
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGIN
@@ -52,8 +53,4 @@ services:
       - key: VITE_API_URL
         value: https://raut-estate-api.onrender.com
 
-databases:
-  - name: estate-manager-db
-    plan: free
-    databaseName: estate_manager_db
-    user: estate_manager
+# No Render database: free Render Postgres expires after 30 days.
